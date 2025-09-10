@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0078d7">
+    <title>Interface de Escaneamento Facial</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            background-color: #f0f2f5;
+        }
+        #video-container {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            border: 2px solid #333;
+            border-radius: 8px;
+            overflow: hidden;
+            background-color: #000;
+        }
+        #video-stream {
+            width: 100%;
+            height: 100%;
+        }
+        #controls {
+            margin-top: 20px;
+            display: flex;
+            gap: 10px;
+        }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background-color: #007bff;
+            color: white;
+            transition: background-color 0.3s;
+        }
+        button:hover {
+            background-color: #0056b3;
+        }
+        #status-message {
+            margin-top: 15px;
+            font-weight: bold;
+            color: #333;
+        }
+    </style>
+</head>
+<body>
+    <h1>Escaneamento Facial</h1>
+
+    <div id="video-container">
+        <video id="video-stream" autoplay playsinline></video>
+    </div>
+
+    <div id="controls">
+        <button id="capture-button">Fazer Chamada</button>
+        <button id="register-button">Cadastrar Alunos</button>
+    </div>
+
+    <div id="status-message"></div>
+
+    <canvas id="canvas" style="display:none;"></canvas>
+
+    <script>
+        const videoStream = document.getElementById('video-stream');
+        const captureButton = document.getElementById('capture-button');
+        const registerButton = document.getElementById('register-button');
+        const canvas = document.getElementById('canvas');
+        const context = canvas.getContext('2d');
+        const statusMessage = document.getElementById('status-message');
+
+        const BACKEND_URL = 'http://127.0.0.1:5000';
+
+        // 1. Acessa a câmera do usuário
+        async function startCamera() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+                videoStream.srcObject = stream;
+                statusMessage.textContent = 'Câmera iniciada. Olhe para a lente.';
+            } catch (err) {
+                statusMessage.textContent = 'Erro ao acessar a câmera. Verifique as permissões.';
+                console.error('Erro ao iniciar a câmera:', err);
+            }
+        }
+
+        // 2. Envia a imagem para a API de Chamada
+        captureButton.addEventListener('click', async () => {
+            if (!videoStream.srcObject) {
+                statusMessage.textContent = 'Erro: A câmera não está ativa.';
+                return;
+            }
+
+            canvas.width = videoStream.videoWidth;
+            canvas.height = videoStream.videoHeight;
+            context.drawImage(videoStream, 0, 0, canvas.width, canvas.height);
+
+            const imageData = canvas.toDataURL('image/jpeg');
+
+            statusMessage.textContent = 'Analisando imagem...';
+           
+            try {
+                const response = await fetch(`${BACKEND_URL}/chamada_webcam`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({
+                        image_data: imageData
+                    })
+                });
+
+                const result = await response.json();
+               
+                if (response.ok) {
+                    if (result.status === 'presente') {
+                        statusMessage.textContent = `✅ ${result.nome} está presente! (Confiança: ${result.confidence.toFixed(2)}%)`;
+                    } else {
+                        statusMessage.textContent = `❌ ${result.message}`;
+                    }
+                } else {
+                    statusMessage.textContent = `❌ Erro no servidor: ${result.message}`;
+                }
+
+            } catch (error) {
+                statusMessage.textContent = `❌ Erro de conexão: ${error.message}`;
+                console.error('Erro no envio:', error);
+            }
+        });
+
+        // 3. Aciona a API de Cadastro
+        registerButton.addEventListener('click', async () => {
+            statusMessage.textContent = 'Iniciando cadastro dos alunos...';
+            try {
+                const response = await fetch(`${BACKEND_URL}/cadastrar_alunos`);
+                const result = await response.json();
+
+                if (response.ok) {
+                    statusMessage.textContent = `✅ Cadastro concluído. Veja os logs no console do servidor.`;
+                    console.log('Logs do cadastro:', result.log);
+                } else {
+                    statusMessage.textContent = `❌ Erro no cadastro: ${result.message}`;
+                }
+
+            } catch (error) {
+                statusMessage.textContent = `❌ Erro de conexão com o backend: ${error.message}`;
+                console.error('Erro no cadastro:', error);
+            }
+        });
+
+        // Inicia a câmera quando a página carrega
+        window.onload = startCamera;
+    </script>
+</body>
+</html>
